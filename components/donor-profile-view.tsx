@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { BadgeCheck, Camera, CalendarDays, Mail, MapPin, Phone, Save, ShieldCheck, UserRound } from 'lucide-react'
+import { getDonorProfile, saveDonorProfile } from '@/app/actions/donor-profile'
 
 type DonorProfileForm = {
   name: string
@@ -16,7 +17,7 @@ type DonorProfileForm = {
 }
 
 const bloodGroups = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−']
-const maximumPhotoSize = 5 * 1024 * 1024
+const maximumPhotoSize = 500 * 1024
 
 function getAge(dateOfBirth: string) {
   if (!dateOfBirth) return '—'
@@ -42,15 +43,42 @@ export default function DonorProfileView({ initialName, onNameChange }: { initia
     postalCode: '',
   })
   const [photoPreview, setPhotoPreview] = useState('')
+  const [photoDataUrl, setPhotoDataUrl] = useState('')
   const [photoError, setPhotoError] = useState('')
   const [saveNotice, setSaveNotice] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
   const [aadhaarNotice, setAadhaarNotice] = useState('')
   const [aadhaarFormatStatus, setAadhaarFormatStatus] = useState('Not verified')
   const aadhaarInputRef = useRef<HTMLInputElement>(null)
   const initials = form.name.trim().split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
 
+  useEffect(() => {
+    let active = true
+    void getDonorProfile().then((profile) => {
+      if (!active) return
+      setForm({
+        name: profile.name || initialName,
+        dateOfBirth: profile.dateOfBirth,
+        bloodGroup: profile.bloodGroup,
+        email: profile.email,
+        phone: profile.phone,
+        address: profile.address,
+        city: profile.city,
+        state: profile.state,
+        postalCode: profile.postalCode,
+      })
+      setPhotoDataUrl(profile.photoDataUrl)
+      setPhotoPreview(profile.photoDataUrl)
+      onNameChange(profile.name || initialName)
+      if (profile.aadhaarStatus) setAadhaarFormatStatus(profile.aadhaarStatus)
+    }).catch(() => {
+      if (active) setSaveNotice('Could not load your saved profile. Please try again.')
+    })
+    return () => { active = false }
+  }, [initialName, onNameChange])
+
   useEffect(() => () => {
-    if (photoPreview) URL.revokeObjectURL(photoPreview)
+    if (photoPreview.startsWith('blob:')) URL.revokeObjectURL(photoPreview)
   }, [photoPreview])
 
   const updateField = <K extends keyof DonorProfileForm>(key: K, value: DonorProfileForm[K]) => {
@@ -68,18 +96,35 @@ export default function DonorProfileView({ initialName, onNameChange }: { initia
       return
     }
     if (file.size > maximumPhotoSize) {
-      setPhotoError('Choose an image smaller than 5 MB.')
+      setPhotoError('Choose an image smaller than 500 KB.')
       event.currentTarget.value = ''
       return
     }
     setPhotoError('')
-    setPhotoPreview(URL.createObjectURL(file))
-    setSaveNotice('')
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPhotoDataUrl(reader.result)
+        setPhotoPreview(reader.result)
+        setSaveNotice('')
+      }
+    }
+    reader.onerror = () => setPhotoError('Could not read this image. Please try another file.')
+    reader.readAsDataURL(file)
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    setSaveNotice('Profile updated.')
+    setIsSaving(true)
+    setSaveNotice('')
+    try {
+      const result = await saveDonorProfile({ ...form, photoDataUrl })
+      setSaveNotice(result.ok ? 'Profile saved successfully.' : result.message)
+    } catch {
+      setSaveNotice('Could not save your profile. Please try again.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const handleAadhaarContinue = () => {
@@ -114,7 +159,7 @@ export default function DonorProfileView({ initialName, onNameChange }: { initia
             <h2>{form.name || 'Your profile'}</h2>
             <p>Blood donor</p>
             <label className="donor-photo-upload"><Camera aria-hidden="true" /> {photoPreview ? 'Change photo' : 'Add profile photo'}<input className="donor-photo-input" id="donor-photo-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoChange} aria-describedby="donor-photo-help donor-photo-error" /></label>
-            <span className="donor-photo-help" id="donor-photo-help">JPG, PNG, or WebP · up to 5 MB</span>
+            <span className="donor-photo-help" id="donor-photo-help">JPG, PNG, or WebP · up to 500 KB</span>
             <span className="donor-photo-error" id="donor-photo-error" role="alert">{photoError}</span>
             <div className="donor-profile-photo-status"><BadgeCheck aria-hidden="true" /><span><strong>Profile details</strong><small>Review before sharing with a donation center</small></span></div>
           </aside>
@@ -156,7 +201,7 @@ export default function DonorProfileView({ initialName, onNameChange }: { initia
 
             <div className="donor-profile-save-row">
               <p role="status" aria-live="polite">{saveNotice}</p>
-              <button className="donor-profile-save-button" type="submit"><Save aria-hidden="true" /> Save profile</button>
+              <button className="donor-profile-save-button" type="submit" disabled={isSaving}><Save aria-hidden="true" /> {isSaving ? 'Saving…' : 'Save profile'}</button>
             </div>
           </div>
         </div>
