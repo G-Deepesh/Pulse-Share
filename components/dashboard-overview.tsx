@@ -53,6 +53,7 @@ function useLiveRequests() {
 function HospitalOverview({ name, onNavigate }: { name: string; onNavigate: (section: string) => void }) {
   const [filter, setFilter] = useState<'All requests' | 'Needs attention'>('All requests')
   const { open, urgent, inTransit } = useLiveRequests()
+  const bankPending = open.filter((request) => request.deliveryStatus === 'Pending')
   const requests = (filter === 'All requests' ? open : urgent).map((request) => ({
     id: `HR-${request.id.slice(0, 8).toUpperCase()}`,
     patient: request.bloodComponent,
