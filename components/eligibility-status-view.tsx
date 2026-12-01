@@ -1,8 +1,10 @@
 'use client'
 
+import { useState, type FormEvent } from 'react'
 import useSWR from 'swr'
-import { BellRing, CalendarDays, ClipboardCheck, Clock3, RefreshCw, ShieldCheck, BookOpen } from 'lucide-react'
+import { BadgeCheck, BellRing, CalendarDays, ClipboardCheck, Clock3, RefreshCw, ShieldCheck, BookOpen } from 'lucide-react'
 import { getDonationHistory } from '@/app/actions/donor-donations'
+import { getDonorEligibilityReview, submitDonorEligibilityReview } from '@/app/actions/donor-eligibility'
 
 type EligibilityStatusViewProps = {
   profileName: string
@@ -17,13 +19,30 @@ function formatDate(value?: string | null) {
 
 export default function EligibilityStatusView({ profileName }: EligibilityStatusViewProps) {
   const { data, error, isLoading, isValidating, mutate } = useSWR('donor-eligibility-history', getDonationHistory)
+  const { data: review, mutate: mutateReview } = useSWR('donor-eligibility-review', getDonorEligibilityReview)
+  const [savingReview, setSavingReview] = useState(false)
+  const [reviewMessage, setReviewMessage] = useState('')
   const lastDonationDate = formatDate(data?.completedDonations[0]?.donationDate)
   const nextAppointmentDate = formatDate(data?.upcomingAppointment?.donationDate)
+  const eligibilityLabel = review?.status === 'Approved'
+    ? 'Eligibility approved'
+    : review?.status === 'Needs follow-up'
+      ? 'Hospital follow-up requested'
+      : review?.status === 'Pending review'
+        ? 'Awaiting hospital confirmation'
+        : 'Not submitted'
+  const eligibilityNote = review?.status === 'Approved'
+    ? 'Your submitted information was reviewed by hospital staff. Follow the center’s screening steps before donating.'
+    : review?.status === 'Needs follow-up'
+      ? review.reviewerNote || 'Contact the hospital team for next steps.'
+      : review?.status === 'Pending review'
+        ? 'Your information is with the hospital for review.'
+        : 'Submit your health declaration for hospital review.'
   const eligibilityCards = [
     {
       label: 'Current Eligibility Status',
-      value: 'Center confirmation required',
-      note: 'Only donation-center staff can confirm eligibility after screening.',
+      value: eligibilityLabel,
+      note: eligibilityNote,
       icon: ShieldCheck,
       tone: 'green',
     },
@@ -50,6 +69,31 @@ export default function EligibilityStatusView({ profileName }: EligibilityStatus
     },
   ]
 
+  async function handleSubmitEligibility(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSavingReview(true)
+    setReviewMessage('')
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    const currentlyWell = formData.get('currentlyWell')
+    try {
+      const result = await submitDonorEligibilityReview({
+        lastDonationDate: formData.get('lastDonationDate'),
+        currentlyWell: currentlyWell === 'yes' ? true : currentlyWell === 'no' ? false : null,
+        recentIllnessOrMedication: formData.get('recentIllnessOrMedication'),
+        donorNotes: formData.get('donorNotes'),
+      })
+      if (!result.ok) throw new Error(result.message)
+      form.reset()
+      await mutateReview(result.review)
+      setReviewMessage('Submitted. Your eligibility status is waiting for hospital confirmation.')
+    } catch (error) {
+      setReviewMessage(error instanceof Error ? error.message : 'Unable to submit your information. Please try again.')
+    } finally {
+      setSavingReview(false)
+    }
+  }
+
   return (
     <section className="pulse-overview" aria-labelledby="eligibility-status-title">
       <header className="pulse-overview-heading">
@@ -74,11 +118,27 @@ export default function EligibilityStatusView({ profileName }: EligibilityStatus
       </section>
 
       <div className="pulse-insight-grid">
-        <section className="pulse-panel" aria-labelledby="health-declaration-title">
+        <section className="pulse-panel eligibility-declaration-panel" aria-labelledby="health-declaration-title">
           <div className="pulse-section-heading">
-            <div><p className="pulse-kicker">BEFORE EACH VISIT</p><h2 id="health-declaration-title">Health Declaration</h2><p>Complete the current screening process provided by your donation center.</p></div>
+            <div><p className="pulse-kicker">DONOR SUBMISSION</p><h2 id="health-declaration-title">Health declaration</h2><p>Share your information with the hospital and wait for their review.</p></div>
+            {review?.status === 'Approved' && <span className="eligibility-approved-badge"><BadgeCheck aria-hidden="true" /> Approved</span>}
           </div>
-          <div className="pulse-match-callout"><ClipboardCheck aria-hidden="true" /><span><strong>Share health changes with staff</strong><small>Answer screening questions accurately and discuss any health concerns directly with the donation-center team.</small></span></div>
+          {review && <div className={`eligibility-review-status ${review.status === 'Approved' ? 'approved' : review.status === 'Needs follow-up' ? 'follow-up' : 'pending'}`} role="status">
+            <ShieldCheck aria-hidden="true" />
+            <span><strong>{eligibilityLabel}</strong><small>{review.reviewerNote || eligibilityNote}{review.reviewedBy && ` · Reviewed by ${review.reviewedBy === 'hospital-workspace' ? 'hospital team' : review.reviewedBy}`}</small></span>
+          </div>}
+          <form className="eligibility-declaration-form" onSubmit={handleSubmitEligibility}>
+            <label className="eligibility-form-field" htmlFor="eligibility-last-donation">Last donation date <span>if known</span><input id="eligibility-last-donation" name="lastDonationDate" type="date" max={new Date().toISOString().slice(0, 10)} defaultValue={review?.lastDonationDate ?? ''} /></label>
+            <fieldset className="eligibility-wellness-fieldset">
+              <legend>Are you feeling well today?</legend>
+              <label><input type="radio" name="currentlyWell" value="yes" required defaultChecked={review?.currentlyWell === true} /> Yes</label>
+              <label><input type="radio" name="currentlyWell" value="no" required defaultChecked={review?.currentlyWell === false && review !== null && review !== undefined} /> No</label>
+            </fieldset>
+            <label className="eligibility-form-field" htmlFor="eligibility-health-changes">Recent illness or medication <span>optional</span><textarea id="eligibility-health-changes" name="recentIllnessOrMedication" rows={3} maxLength={500} defaultValue={review?.recentIllnessOrMedication ?? ''} placeholder="Share anything you want the hospital team to review" /></label>
+            <label className="eligibility-form-field" htmlFor="eligibility-donor-notes">Additional information <span>optional</span><textarea id="eligibility-donor-notes" name="donorNotes" rows={3} maxLength={1000} defaultValue={review?.donorNotes ?? ''} placeholder="Add context for the hospital reviewer" /></label>
+            <div className="eligibility-form-footer"><p role="status" aria-live="polite">{reviewMessage}</p><button className="eligibility-submit-button" type="submit" disabled={savingReview}>{savingReview ? 'Submitting…' : review?.status === 'Pending review' ? 'Update submission' : 'Submit for hospital review'}</button></div>
+          </form>
+          <p className="eligibility-clinical-note"><ClipboardCheck aria-hidden="true" /> This self-reported information is not a medical screening. Hospital approval records a staff review; follow the donation center&apos;s in-person screening and guidance before donating.</p>
         </section>
 
         <section className="pulse-panel" aria-labelledby="eligibility-notifications-title">

@@ -195,3 +195,21 @@ CREATE TABLE IF NOT EXISTS blood_bank_inquiries (
   status text NOT NULL DEFAULT 'Sent',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS donor_eligibility_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  donor_id text NOT NULL UNIQUE DEFAULT 'donor-workspace',
+  donor_name text NOT NULL DEFAULT '',
+  donor_blood_group text NOT NULL DEFAULT '',
+  last_donation_date date,
+  currently_well boolean NOT NULL DEFAULT false,
+  recent_illness_or_medication text NOT NULL DEFAULT '',
+  donor_notes text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'Pending review',
+  reviewer_note text NOT NULL DEFAULT '',
+  reviewed_by text NOT NULL DEFAULT '',
+  reviewed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT donor_eligibility_reviews_status_check CHECK (status IN ('Pending review', 'Approved', 'Needs follow-up'))
+);

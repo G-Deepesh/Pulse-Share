@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   boolean,
   check,
+  date,
   integer,
   pgTable,
   real,
@@ -119,6 +120,32 @@ export const donorProfiles = pgTable(
     check(
       'donor_profiles_aadhaar_status_check',
       sql`${table.aadhaarStatus} in ('Not verified', 'Format accepted', 'Verified')`,
+    ),
+  ],
+)
+
+export const donorEligibilityReviews = pgTable(
+  'donor_eligibility_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    donorId: text('donor_id').notNull().unique().default('donor-workspace'),
+    donorName: text('donor_name').notNull().default(''),
+    donorBloodGroup: text('donor_blood_group').notNull().default(''),
+    lastDonationDate: date('last_donation_date', { mode: 'string' }),
+    currentlyWell: boolean('currently_well').notNull().default(false),
+    recentIllnessOrMedication: text('recent_illness_or_medication').notNull().default(''),
+    donorNotes: text('donor_notes').notNull().default(''),
+    status: text('status').notNull().default('Pending review'),
+    reviewerNote: text('reviewer_note').notNull().default(''),
+    reviewedBy: text('reviewed_by').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'donor_eligibility_reviews_status_check',
+      sql`${table.status} in ('Pending review', 'Approved', 'Needs follow-up')`,
     ),
   ],
 )
