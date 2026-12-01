@@ -4,6 +4,7 @@ import { useState } from 'react'
 import useSWR from 'swr'
 import { Activity, BellRing, Building2, CheckCircle2, Clock3, History, LoaderCircle, MapPin, RefreshCw, TriangleAlert, Users } from 'lucide-react'
 import { getHospitalMatchingDashboardData, updateHospitalAlertPreference, type HospitalAlertType } from '@/app/actions/hospital-patient-matching'
+import HospitalEligibilityReview from '@/components/hospital-eligibility-review'
 
 const alertOptions: { type: HospitalAlertType; title: string; description: string; icon: typeof Users }[] = [
   {
@@ -73,6 +74,8 @@ export default function HospitalPatientMatchingView({ hospitalName }: { hospital
           <span className="pulse-ai-chip"><Activity aria-hidden="true" /> {hospitalName}</span>
         </div>
       </header>
+
+      <HospitalEligibilityReview />
 
       <section className="hospital-matching-section" aria-labelledby="nearby-notifications-title">
         <div className="pulse-section-heading">
